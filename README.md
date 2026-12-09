@@ -14,6 +14,8 @@
 
 </div>
 
+**技術標籤：** `Python 3.10+` `CustomTkinter` `Tkinter` `docxtpl` `python-docx` `openpyxl` `Excel／CSV 匯入` `Word 套版合併` `批次輸出` `unittest`
+
 > 從資料表到 Word 文件，不再手動複製貼上，而是直接套版、檢查、輸出。
 
 ## 一句話介紹

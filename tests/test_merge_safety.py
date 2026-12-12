@@ -63,12 +63,36 @@ class MergeSafetyTests(unittest.TestCase):
         output.mkdir()
         original = output / "same.docx"
         original.write_bytes(b"old")
-        with patch("core.file_store.os.link", side_effect=OSError("disk error")):
+        with patch("core.file_store.os.link", side_effect=OSError("disk error")), \
+                patch("core.file_store.os.replace", side_effect=OSError("disk error")):
             summary = merge_documents(self.template, [{"姓名": "甲", "編號": "same"}], output, "編號")
         self.assertEqual(summary.failure_count, 1)
         self.assertEqual(summary.success_count, 0)
         self.assertEqual(original.read_bytes(), b"old")
         self.assertEqual(list(output.glob(".word-engine-*")), [])
+        self.assertEqual(sorted(p.name for p in output.iterdir()), ["same.docx"])
+
+    def test_filesystem_without_hard_links_falls_back_and_keeps_existing(self):
+        output = self.root / "out"
+        output.mkdir()
+        original = output / "same.docx"
+        original.write_bytes(b"old")
+        with patch("core.file_store.os.link", side_effect=PermissionError("hard links not supported")):
+            summary = merge_documents(self.template, [{"姓名": "甲", "編號": "same"}], output, "編號")
+        self.assertEqual(summary.failure_count, 0)
+        self.assertEqual([p.name for p in summary.output_files], ["same_1.docx"])
+        self.assertEqual(original.read_bytes(), b"old")
+        self.assertEqual(Document(summary.output_files[0]).paragraphs[0].text, "姓名：甲")
+        self.assertEqual(list(output.glob(".word-engine-*")), [])
+
+    def test_template_expressions_run_in_sandbox(self):
+        malicious = self.root / "evil.docx"
+        document = Document()
+        document.add_paragraph("{{ ''.__class__.__mro__[1].__subclasses__() }}")
+        document.save(malicious)
+        summary = merge_documents(malicious, [{"姓名": "甲"}], self.root / "out", "")
+        self.assertEqual(summary.success_count, 0)
+        self.assertEqual(summary.failure_count, 1)
 
     def test_split_runs_filters_conditions_and_footer_use_real_variables(self):
         document = Document()

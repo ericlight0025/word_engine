@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from docxtpl import DocxTemplate
+from jinja2.sandbox import SandboxedEnvironment
 from core.file_store import atomic_write
 
 
@@ -48,13 +49,18 @@ class MergeSummary:
     failures: list[MergeFailure]
 
 
+def _template_env() -> SandboxedEnvironment:
+    """版型可能來自他人，用沙箱環境避免 Jinja 運算式執行任意 Python（SSTI）。"""
+    return SandboxedEnvironment(autoescape=True)
+
+
 def extract_tags(template_path: str | Path) -> list[str]:
     path = Path(template_path)
     if not path.exists():
         raise FileNotFoundError(path)
 
     # 使用與產出相同的模板解析器，正確處理跨 run、條件與 filter 的變數。
-    return sorted(DocxTemplate(str(path)).get_undeclared_template_variables())
+    return sorted(DocxTemplate(str(path)).get_undeclared_template_variables(jinja_env=_template_env()))
 
 
 def extract_template_preview(template_path: str | Path) -> str:
@@ -143,7 +149,7 @@ def merge_documents(
             if missing:
                 warnings.append(MergeWarning(index, f"缺少欄位，已留空：{', '.join(missing)}"))
             document = DocxTemplate(str(source))
-            document.render(dict(row), autoescape=True)
+            document.render(dict(row), jinja_env=_template_env(), autoescape=True)
             published = atomic_write(target, document.save, rename=True)
             if published != target:
                 warnings.append(MergeWarning(index, f"檔名已存在，改存為 {published.name}"))
